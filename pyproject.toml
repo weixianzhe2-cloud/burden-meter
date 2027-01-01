@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "burden-meter"
+version = "0.1.0"
+description = "增负指数仪：给中文工作通知的数字负担打分（重复填报/系统跳转/留痕/时限/格式），每分可溯源。零依赖，离线运行。"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+keywords = ["digital-burden", "administrative-burden", "chinese", "grassroots", "measurement"]
+
+[project.scripts]
+burden-meter = "burden_meter.cli:main"
+
+[tool.setuptools]
+packages = ["burden_meter"]
