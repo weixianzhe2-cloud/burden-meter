@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>增负指数仪 burden-meter</title>
+<style>
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:820px;margin:40px auto;padding:0 20px;color:#1a1a1a;background:#fafafa}
+  h1{font-size:28px;margin-bottom:4px}.sub{color:#666;margin-bottom:24px}
+  textarea{width:100%;height:180px;font-size:16px;padding:14px;border:1px solid #ccc;border-radius:12px;box-sizing:border-box}
+  button{font-size:17px;padding:12px 32px;border:0;border-radius:12px;background:#b91c1c;color:#fff;cursor:pointer;margin:14px 0}
+  button:hover{background:#991b1b}
+  .score{font-size:56px;font-weight:700}.level{font-size:20px;color:#b91c1c;font-weight:600}
+  .dim{display:flex;align-items:center;gap:12px;margin:8px 0}
+  .dim span{width:80px}.bar{flex:1;height:14px;background:#e5e5e5;border-radius:7px;overflow:hidden}
+  .fill{height:100%;background:#b91c1c}
+  .hits{color:#444;font-size:14px;line-height:1.9}
+  .card{background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:24px;margin-top:16px}
+  .foot{color:#999;font-size:13px;margin-top:28px}
+</style>
+</head>
+<body>
+<h1>增负指数仪</h1>
+<div class="sub">贴进一条工作通知，量一量它给基层增加了多少负担。纯本地计算，内容不出你的电脑。</div>
+<textarea id="notice" placeholder="把通知粘贴到这里……">关于开展数据质量自查的紧急通知
+各分局请于今天下班前登录征管系统完成数据自查，同时在移动办公APP中再次填报自查结果，填报完成后截图发至工作群，并将纸质版盖章签字后扫描成PDF，与Excel电子版一并报送至办公室邮箱。逾期未报的将全县通报并纳入绩效考核。</textarea>
+<button onclick="measure()">测一测</button>
+<div id="result"></div>
+<div class="foot">burden-meter · 五维度：重复填报 / 系统跳转 / 留痕要求 / 时限压力 / 格式折腾 · 每分标注原文依据</div>
+<script>
+const RULES = {
+  "重复填报": [[/重复填报|重复录入|再次填报|重新填报/,8,"明确要求重复填报"],[/同时(在|通过|登录).{0,12}(系统|平台|小程序|APP|app)/,6,"同一事项多系统填报"],[/另行(填报|报送|上报|提交)/,5,"另行再报一份"],[/(纸质|电子)(版|件)?.{0,6}(和|及|与).{0,4}(纸质|电子)/,5,"纸电双份"],[/一式[两三四五]份/,4,"多份报送"],[/已(报送|上报|提交).{0,10}(再次|重新|补充)/,6,"已报过又要再报"],[/台账.{0,8}(和|及).{0,8}(系统|平台)/,5,"台账与系统双轨"]],
+  "系统跳转": [[/(登录|进入|打开).{0,10}(系统|平台|小程序|APP|app|网站)/,4,"需登录系统操作"],[/(微信群|钉钉群|QQ群|企业微信|OA|oa系统)/,3,"群内接龙/反馈"],[/(扫码|二维码).{0,8}(填报|填写|签到|打卡)/,4,"扫码填报"],[/(邮箱|邮件).{0,6}(报送|发送|反馈)/,2,"邮件报送"],[/下载.{0,8}(APP|app|客户端|软件)/,6,"需另装软件"],[/(账号|密码|验证码).{0,8}(登录|验证)/,3,"账号验证摩擦"]],
+  "留痕要求": [[/截图/,5,"截图留痕"],[/(拍照|照片).{0,8}(上传|报送|留存|证明)/,5,"拍照留痕"],[/(签到|打卡|定位|水印相机)/,6,"签到/定位留痕"],[/学习(记录|时长|积分|强国)/,5,"学习留痕"],[/(留痕|痕迹|过程性材料|佐证材料)/,6,"明确留痕要求"],[/(阅读|浏览).{0,6}(记录|截图|证明)/,5,"阅读留痕"],[/转发.{0,6}(朋友圈|群)/,4,"转发留痕"]],
+  "格式折腾": [[/盖章/,4,"盖章要求"],[/(签字|签名|手写)/,3,"签字要求"],[/(PDF|pdf).{0,10}(Excel|excel|Word|word)/,4,"多格式各一份"],[/命名(格式|规则|为)|文件名.{0,6}(格式|规范)/,4,"文件命名规则"],[/(模板|表样).{0,8}(不得|严禁|禁止).{0,6}(修改|调整|增删)/,4,"模板不可改"],[/(扫描件|复印件).{0,6}(清晰|彩色)/,3,"扫描质量要求"],[/字体|字号|行距|页边距/,3,"排版细则"]]
+};
+function deadlineHits(text){
+  const hits=[];let hours=null;const now=new Date();
+  let m=text.match(/(\d+)\s*(小时|个小时)内/);
+  if(m)hours=+m[1];
+  else if(/今天|今晚|当日/.test(text)&&/前|截止|报送|上报|反馈/.test(text))hours=Math.max(0.5,(17-now.getHours())-now.getMinutes()/60);
+  else if(/明天/.test(text))hours=24;
+  else if(m=text.match(/(\d+|[一二两三四五六七])\s*个?(工作日|天|日)内/)){const cn={"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7};hours=(isNaN(+m[1])?cn[m[1]]:+m[1])*24;}
+  else if(m=text.match(/(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]/)){let t=new Date(m[1]?+m[1]:now.getFullYear(),+m[2]-1,+m[3],17);if(t<now&&!m[1])t.setFullYear(t.getFullYear()+1);hours=(t-now)/36e5;}
+  if(hours!==null){
+    if(hours<=4)hits.push([14,"极紧时限"]);
+    else if(hours<=24)hits.push([10,"一天内截止"]);
+    else if(hours<=72)hits.push([6,"三天内截止"]);
+    else if(hours<=168)hits.push([3,"一周内截止"]);
+  }
+  if(/今晚|晚上\d|夜间|下班前|周末|节假日|假期/.test(text))hits.push([5,"占用休息时间"]);
+  if(/逾期.{0,10}(考核|通报|追责|扣分|问责)/.test(text))hits.push([5,"逾期惩罚压力"]);
+  if(/紧急|特急|加急|立即|马上/.test(text))hits.push([4,"紧急动员式通知"]);
+  return hits;
+}
+function measure(){
+  const text=document.getElementById('notice').value;
+  const dims={};const hits=[];
+  for(const [dim,rules] of Object.entries(RULES)){
+    dims[dim]=0;
+    for(const [re,pts,reason] of rules){
+      const m=text.match(re);
+      if(m){dims[dim]=Math.min(20,dims[dim]+pts);hits.push([dim,pts,reason,m[0]]);}
+    }
+  }
+  dims["时限压力"]=0;
+  for(const [pts,reason] of deadlineHits(text)){dims["时限压力"]=Math.min(20,dims["时限压力"]+pts);hits.push(["时限压力",pts,reason,""]);}
+  const order=["重复填报","系统跳转","留痕要求","时限压力","格式折腾"];
+  const total=order.reduce((s,d)=>s+dims[d],0);
+  const level=total>=70?"重度增负":total>=45?"明显增负":total>=25?"轻度增负":"负担较轻";
+  let html=`<div class="card"><span class="score">${total}</span> <span>/100</span> <span class="level">${level}</span>`;
+  for(const d of order)html+=`<div class="dim"><span>${d}</span><div class="bar"><div class="fill" style="width:${dims[d]/20*100}%"></div></div><b>${dims[d]}/20</b></div>`;
+  if(hits.length){html+=`<div class="hits"><br>计分依据：<br>`+hits.sort((a,b)=>b[1]-a[1]).map(h=>`[${h[0]} +${h[1]}] ${h[2]}${h[3]?"：「"+h[3]+"」":""}`).join("<br>")+`</div>`;}
+  html+=`</div>`;
+  document.getElementById('result').innerHTML=html;
+}
+measure();
+</script>
+</body>
+</html>
